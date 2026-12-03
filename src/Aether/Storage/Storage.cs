@@ -6,21 +6,23 @@ public sealed class Blacklist
 {
     private readonly HashSet<string> _set = new(StringComparer.Ordinal);
     private readonly object _lock = new();
+    private string _path = Paths.Blacklist;
 
     public int Count
     {
         get { lock (_lock) return _set.Count; }
     }
 
-    public void Load()
+    public void Load(Platform platform)
     {
         lock (_lock)
         {
+            _path = Paths.BlacklistFor(platform);
             _set.Clear();
             try
             {
-                if (!File.Exists(Paths.Blacklist)) return;
-                foreach (var line in File.ReadLines(Paths.Blacklist))
+                if (!File.Exists(_path)) return;
+                foreach (var line in File.ReadLines(_path))
                 {
                     var t = line.Trim().ToLowerInvariant();
                     if (t.Length > 0) _set.Add(t);
@@ -40,7 +42,7 @@ public sealed class Blacklist
         lock (_lock)
         {
             if (!_set.Add(name)) return;
-            try { File.AppendAllText(Paths.Blacklist, name + Environment.NewLine); } catch { }
+            try { File.AppendAllText(_path, name + Environment.NewLine); } catch { }
         }
     }
 
@@ -49,7 +51,7 @@ public sealed class Blacklist
         lock (_lock)
         {
             _set.Clear();
-            try { if (File.Exists(Paths.Blacklist)) File.Delete(Paths.Blacklist); } catch { }
+            try { if (File.Exists(_path)) File.Delete(_path); } catch { }
         }
     }
 }
@@ -62,11 +64,13 @@ public sealed class SessionFiles : IDisposable
     public string Id { get; } = DateTime.Now.ToString("yyyyMMdd-HHmmss");
     public string LogPath { get; }
     public string AvailablePath { get; }
+    private readonly string _valids;
 
-    public SessionFiles()
+    public SessionFiles(Platform platform)
     {
-        LogPath = Path.Combine(Paths.Logs, $"session-{Id}.log");
-        AvailablePath = Path.Combine(Paths.Results, $"available-{Id}.txt");
+        LogPath = Path.Combine(Paths.Logs, $"session{platform.Suffix()}-{Id}.log");
+        AvailablePath = Path.Combine(Paths.Results, $"available{platform.Suffix()}-{Id}.txt");
+        _valids = Paths.ValidsFor(platform);
         _log = new StreamWriter(new FileStream(LogPath, FileMode.Create, FileAccess.Write, FileShare.Read)) { AutoFlush = true };
     }
 
@@ -85,7 +89,7 @@ public sealed class SessionFiles : IDisposable
             try
             {
                 File.AppendAllText(AvailablePath, name + Environment.NewLine);
-                File.AppendAllText(Paths.Valids, name + Environment.NewLine);
+                File.AppendAllText(_valids, name + Environment.NewLine);
             }
             catch { }
         }

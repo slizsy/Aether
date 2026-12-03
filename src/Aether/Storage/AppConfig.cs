@@ -17,8 +17,19 @@ public sealed class RetryCfg
     [JsonPropertyName("max_attempts")] public int MaxAttempts { get; set; } = 5;
 }
 
+// throwaway ubisoft login, needed because ubisoft only answers name lookups for logged in accounts
+public sealed class UbisoftCfg
+{
+    [JsonPropertyName("email")] public string Email { get; set; } = "";
+    [JsonPropertyName("password")] public string Password { get; set; } = "";
+
+    [JsonIgnore] public bool HasLogin => Email.Length > 0 && Password.Length > 0;
+}
+
 public sealed class AppConfig
 {
+    [JsonPropertyName("platform")] public string PlatformKey { get; set; } = "discord";
+    [JsonPropertyName("ubisoft")] public UbisoftCfg Ubisoft { get; set; } = new();
     [JsonPropertyName("usernames")] public UsernamesCfg Usernames { get; set; } = new();
     [JsonPropertyName("retry")] public RetryCfg Retry { get; set; } = new();
     [JsonPropertyName("threads")] public int Threads { get; set; } = 20;
@@ -28,8 +39,19 @@ public sealed class AppConfig
     [JsonPropertyName("verbose")] public bool Verbose { get; set; } = true;
     [JsonPropertyName("beep")] public bool Beep { get; set; }
 
+    [JsonIgnore]
+    public Platform Platform
+    {
+        get => Platforms.Parse(PlatformKey);
+        set => PlatformKey = value.Key();
+    }
+
     public void Normalize()
     {
+        PlatformKey = Platform.Key();
+        Ubisoft ??= new UbisoftCfg();
+        Ubisoft.Email = (Ubisoft.Email ?? "").Trim();
+        Ubisoft.Password ??= "";
         Usernames ??= new UsernamesCfg();
         Retry ??= new RetryCfg();
         Webhook ??= "";
@@ -40,7 +62,7 @@ public sealed class AppConfig
         Usernames.Amount = Math.Clamp(Usernames.Amount, 1, 1_000_000);
         var pattern = Patterns.Find(Usernames.Pattern);
         Usernames.Pattern = pattern.Key;
-        Usernames.Length = Math.Clamp(Usernames.Length, pattern.MinLength, 32);
+        Usernames.Length = Math.Clamp(Usernames.Length, Math.Max(pattern.MinLength, Platform.MinLength()), Platform.MaxLength());
     }
 }
 

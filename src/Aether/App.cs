@@ -20,7 +20,7 @@ public sealed class App
         Term.Title("Aether");
         Paths.EnsureAll();
         _cfg = ConfigStore.Load(out var warning);
-        _blacklist.Load();
+        _blacklist.Load(_cfg.Platform);
         _pool.Load();
         Prepare();
 
@@ -41,7 +41,8 @@ public sealed class App
                 case "4": await ProxiesMenuAsync(); break;
                 case "5": await SettingsMenuAsync(); break;
                 case "6": FilesMenu(); break;
-                case "7": return;
+                case "7": note = await PlatformMenuAsync(); break;
+                case "8": return;
                 case "": break;
                 default: note = new Note("Pick a number from the menu.", false); break;
             }
@@ -54,14 +55,14 @@ public sealed class App
         _skipped = 0;
         if (_cfg.Usernames.Custom)
         {
-            var load = UsernameRules.LoadCustom(_blacklist.Contains);
+            var load = UsernameRules.LoadCustom(_cfg.Platform, _blacklist.Contains);
             _names = load.Names;
             _invalid = load.Invalid;
             _skipped = load.Skipped;
         }
         else
         {
-            _names = UsernameRules.Generate(_cfg.Usernames, _blacklist.Contains);
+            _names = UsernameRules.Generate(_cfg.Usernames, _cfg.Platform, _blacklist.Contains);
         }
     }
 
@@ -116,6 +117,8 @@ public sealed class App
 
         var left = new List<(string, Tone)[]>
         {
+            Status("PLATFORM", PlatformReady() ? Tones.Green : Tones.Yellow, _cfg.Platform.Short()),
+            Detail(PlatformDetail()),
             Status("USERNAMES", _names.Count > 0 ? Tones.Green : Tones.Red, $"{_names.Count:N0} ready"),
             Detail(Source()),
             Status("PROXIES", _pool.Count > 0 ? Tones.Green : Tones.Yellow, _pool.Count > 0 ? $"{_pool.Count:N0} loaded" : "none, your IP"),
@@ -130,14 +133,20 @@ public sealed class App
             Item("4", "Proxies"),
             Item("5", "Settings"),
             Item("6", "Stats and files"),
-            Item("7", "Exit"),
+            Item("7", "Switch platform"),
+            Item("8", "Exit"),
         };
 
         Term.Columns(left, right, 40);
         Term.Blank();
         Term.Rule();
 
-        if (_names.Count == 0)
+        if (!PlatformReady())
+        {
+            Term.Blank();
+            Term.Line(("  Tip  ", Tones.Red), ("siege needs a throwaway ubisoft login. Add one under 7.", Tones.Gray));
+        }
+        else if (_names.Count == 0)
         {
             Term.Blank();
             Term.Line(("  Tip  ", Tones.Red), ("no usernames ready. Pick 2 to generate some or 3 to paste a list.", Tones.Gray));
@@ -159,9 +168,15 @@ public sealed class App
 
         Banner.Show();
         string label = _cfg.Usernames.Custom ? "Your own list" : Patterns.Find(_cfg.Usernames.Pattern).Name;
+        if (_cfg.Platform != Platform.Discord) label = _cfg.Platform.Short() + " · " + label;
         using var runner = new Runner(_cfg, _pool, _blacklist, label);
 
         bool connected = await runner.PreflightAsync();
+        if (!connected && runner.Fatal)
+        {
+            Input.Pause();
+            return new Note("Can't check siege names until the ubisoft login works. Fix it under 7.", false);
+        }
         if (!connected && !Input.Bool("Start anyway", false))
             return new Note("Cancelled. Fix the connection under Proxies, then try again.", false);
 
@@ -197,7 +212,9 @@ public sealed class App
         var u = _cfg.Usernames;
         int pick = Input.Int("Pattern", Patterns.IndexOf(u.Pattern) + 1, 1, Patterns.All.Length);
         var pattern = Patterns.All[pick - 1];
-        int length = Input.Int("Length", Math.Max(u.Length, pattern.MinLength), pattern.MinLength, 32);
+        var plat = _cfg.Platform;
+        int minLen = Math.Max(pattern.MinLength, plat.MinLength());
+        int length = Input.Int("Length", Math.Clamp(u.Length, minLen, plat.MaxLength()), minLen, plat.MaxLength());
         int count = Input.Int("Count", u.Amount, 1, 1_000_000);
 
         u.Custom = false;
@@ -222,16 +239,19 @@ public sealed class App
     {
         Header("Paste usernames");
         Term.Line(("  One per line. Press Enter on an empty line to finish.", Tones.Gray));
-        Term.Line(("  2-32 chars: lowercase letters, digits, _ and .", Tones.Gray));
+        Term.Line(("  " + _cfg.Platform.RulesText(), Tones.Gray));
         Term.Blank();
         var pasted = Input.Block();
-        var parsed = UsernameRules.Parse(pasted);
+        var parsed = UsernameRules.Parse(pasted, _cfg.Platform);
         if (parsed.Names.Count == 0)
-            return new Note(pasted.Count == 0 ? "Nothing pasted." : "No valid usernames found. Use 2-32 letters, digits, _ or .", false);
+            return new Note(pasted.Count == 0 ? "Nothing pasted." : "No valid usernames found. Use " + _cfg.Platform.RulesText(), false);
 
         try
         {
-            var existing = File.Exists(Paths.Usernames) ? UsernameRules.Parse(File.ReadAllLines(Paths.Usernames)).Names : new List<string>();
+            // keep the raw list, names that only fit the other platform stay in the file
+            var existing = File.Exists(Paths.Usernames)
+                ? File.ReadAllLines(Paths.Usernames).Select(l => l.Trim().ToLowerInvariant()).Where(l => l.Length > 0 && l[0] != '#').ToList()
+                : new List<string>();
             bool add = existing.Count == 0 || Input.Bool("Add to the existing list", true);
             var all = add ? existing.Concat(parsed.Names).Distinct().ToList() : parsed.Names;
             File.WriteAllLines(Paths.Usernames, all);
@@ -354,7 +374,16 @@ public sealed class App
             return;
         }
 
-        Term.Line(("  Testing ", Tones.White), (_pool.Count.ToString(), Tones.Red), (" proxies against Discord", Tones.White));
+        using var checker = Checker.Create(_cfg, _pool);
+        var prep = await checker.PrepareAsync(CancellationToken.None);
+        if (prep != null)
+        {
+            Term.Warn("Can't test yet: " + prep + ".");
+            Input.Pause();
+            return;
+        }
+
+        Term.Line(("  Testing ", Tones.White), (_pool.Count.ToString(), Tones.Red), ($" proxies against {_cfg.Platform.Site()}", Tones.White));
         Term.Blank();
 
         var dead = new ConcurrentBag<string>();
@@ -364,7 +393,7 @@ public sealed class App
 
         await Parallel.ForEachAsync(_pool.Nodes, options, async (node, ct) =>
         {
-            var probe = await Checker.ProbeAsync(node.GetClient(_cfg.Timeout), ct);
+            var probe = await checker.ProbeNodeAsync(node, ct);
             if (probe.Ok)
             {
                 Interlocked.Increment(ref alive);
@@ -386,7 +415,7 @@ public sealed class App
             string top = reasons.GroupBy(r => r).OrderByDescending(g => g.Count()).First().Key;
             Term.Blank();
             Term.Warn("Every proxy failed: " + top);
-            Term.Hint("Check the login, your data balance, and whether the plan allows discord.com.");
+            Term.Hint($"Check the login, your data balance, and whether the plan allows {_cfg.Platform.Host()}.");
         }
 
         if (!dead.IsEmpty && alive > 0 && Input.Bool("Remove the dead proxies from the file", false))
@@ -528,8 +557,9 @@ public sealed class App
             long saved = 0;
             try
             {
-                if (File.Exists(Paths.Valids))
-                    saved = File.ReadLines(Paths.Valids).Count(l => l.Trim().Length > 0);
+                var valids = Paths.ValidsFor(_cfg.Platform);
+                if (File.Exists(valids))
+                    saved = File.ReadLines(valids).Count(l => l.Trim().Length > 0);
             }
             catch { }
 
@@ -538,8 +568,8 @@ public sealed class App
             Term.Row("Available", life.Available.ToString("N0"), Tones.Green);
             Term.Row("Taken", life.Taken.ToString("N0"), Tones.Red);
             Term.Row("Failed", life.Failed.ToString("N0"), Tones.Yellow);
-            Term.Row("Saved names", saved.ToString("N0"), Tones.White);
-            Term.Row("Skip list", _blacklist.Count.ToString("N0"), Tones.White);
+            Term.Row("Saved names", $"{saved:N0} ({_cfg.Platform.Short()})", Tones.White);
+            Term.Row("Skip list", $"{_blacklist.Count:N0} ({_cfg.Platform.Short()})", Tones.White);
             Term.Row("Folder", Paths.Root, Tones.Gray);
             Term.Blank();
             Menu(("1", "Open results folder"), ("2", "Open data folder"), ("3", "Open logs folder"), ("4", "Forget checked names"), ("5", "Back"));
@@ -557,7 +587,7 @@ public sealed class App
                 case "3": note = OpenFolder(Paths.Logs); break;
                 case "4":
                     Term.Blank();
-                    if (Input.Bool("Forget every name checked before", false))
+                    if (Input.Bool($"Forget every {_cfg.Platform.Short()} name checked before", false))
                     {
                         _blacklist.Clear();
                         Prepare();
@@ -568,6 +598,95 @@ public sealed class App
                 default: note = new Note("Pick a number from the menu.", false); break;
             }
         }
+    }
+
+    private bool PlatformReady() => _cfg.Platform != Platform.Siege || _cfg.Ubisoft.HasLogin;
+
+    private string PlatformDetail()
+    {
+        if (_cfg.Platform != Platform.Siege) return "no login needed";
+        return _cfg.Ubisoft.HasLogin ? "ubisoft: " + Mask(_cfg.Ubisoft.Email) : "no ubisoft login yet";
+    }
+
+    // a***e@gmail.com, so the email isn't fully on screen
+    private static string Mask(string email)
+    {
+        int at = email.IndexOf('@');
+        if (at <= 1) return email;
+        string user = email[..at];
+        return user[0] + new string('*', Math.Min(user.Length - 2, 6)) + user[^1] + email[at..];
+    }
+
+    private async Task<Note?> PlatformMenuAsync()
+    {
+        Header("Switch platform");
+        for (int i = 0; i < Platforms.All.Length; i++)
+        {
+            var p = Platforms.All[i];
+            string hint = p == Platform.Siege ? "needs a ubisoft login" : "no login needed";
+            Term.Line(new[] { ("  ", Tones.Gray) }.Concat(Item((i + 1).ToString(), p.Name(), hint, 22)).ToArray());
+        }
+        Term.Blank();
+
+        int pick = Input.Int("Platform", Array.IndexOf(Platforms.All, _cfg.Platform) + 1, 1, Platforms.All.Length);
+        var chosen = Platforms.All[pick - 1];
+        bool switched = chosen != _cfg.Platform;
+
+        if (chosen == Platform.Siege)
+        {
+            Term.Blank();
+            Term.Line(("  Ubisoft only shows names to logged in accounts, so Aether needs one.", Tones.Gray));
+            Term.Line(("  Use a throwaway account with 2-step verification off. Not your main.", Tones.Gray));
+            Term.Blank();
+
+            var u = _cfg.Ubisoft;
+            bool change = !u.HasLogin || Input.Bool($"Change the login ({Mask(u.Email)})", false);
+            if (change)
+            {
+                var email = Input.Ask("Ubisoft email", u.HasLogin ? Mask(u.Email) : null);
+                if (!string.IsNullOrEmpty(email))
+                {
+                    var pass = Input.Secret("Ubisoft password");
+                    if (!string.IsNullOrEmpty(pass))
+                    {
+                        u.Email = email.Trim();
+                        u.Password = pass;
+                        UbisoftSession.Forget();
+                    }
+                }
+            }
+
+            if (!u.HasLogin)
+                return new Note("No ubisoft login set, so siege can't check yet. Kept " + _cfg.Platform.Short() + ".", false);
+
+            _cfg.Platform = Platform.Siege;
+            _cfg.Normalize();
+            ConfigStore.Save(_cfg);
+
+            Term.Blank();
+            Term.Line(("  Logging in...", Tones.Gray));
+            using var checker = Checker.Create(_cfg, _pool);
+            var error = await checker.PrepareAsync(CancellationToken.None);
+            if (error != null)
+            {
+                _blacklist.Load(_cfg.Platform);
+                Prepare();
+                return new Note("Switched to R6 Siege, but the login failed: " + error + ".", false);
+            }
+        }
+        else
+        {
+            _cfg.Platform = chosen;
+            _cfg.Normalize();
+            ConfigStore.Save(_cfg);
+        }
+
+        _blacklist.Load(_cfg.Platform);
+        Prepare();
+        string extra = _cfg.Usernames.Custom ? "" : $" Lengths are {_cfg.Platform.MinLength()}-{_cfg.Platform.MaxLength()} here.";
+        return new Note(switched
+            ? $"Now checking {_cfg.Platform.Name()}. {_names.Count:N0} usernames ready.{extra}"
+            : $"Still on {_cfg.Platform.Name()}" + (_cfg.Platform == Platform.Siege ? ", logged in fine." : "."), true);
     }
 
     // Opens a file or folder with the system default app: Explorer on Windows, Finder on macOS.

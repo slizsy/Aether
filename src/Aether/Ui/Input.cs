@@ -8,6 +8,32 @@ public static class Input
         return Console.ReadLine()?.Trim();
     }
 
+    // like Ask but shows * instead of what you type
+    public static string? Secret(string label)
+    {
+        Term.Prompt(label);
+        if (Console.IsInputRedirected) return Console.ReadLine();
+
+        var buf = new System.Text.StringBuilder();
+        while (true)
+        {
+            var key = Console.ReadKey(intercept: true);
+            if (key.Key == ConsoleKey.Enter) break;
+            if (key.Key == ConsoleKey.Backspace)
+            {
+                if (buf.Length == 0) continue;
+                buf.Length--;
+                Console.Write("\b \b");
+                continue;
+            }
+            if (char.IsControl(key.KeyChar)) continue;
+            buf.Append(key.KeyChar);
+            Console.Write('*');
+        }
+        Console.WriteLine();
+        return buf.ToString();
+    }
+
     public static void Pause()
     {
         Term.Blank();

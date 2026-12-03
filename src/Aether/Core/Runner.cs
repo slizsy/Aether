@@ -34,8 +34,11 @@ public sealed class Runner : IDisposable
         _source = source;
         _pool = pool;
         _blacklist = blacklist;
-        _checker = new Checker(cfg, pool);
+        _checker = Checker.Create(cfg, pool);
     }
+
+    // true when the run can't work at all (dead ubisoft login), so there's no "start anyway"
+    public bool Fatal { get; private set; }
 
     public void Dispose() => _checker.Dispose();
 
@@ -81,14 +84,23 @@ public sealed class Runner : IDisposable
             return true;
         }
 
-        if (_pool.Count > 0)
+        var p = _cfg.Platform;
+        string first = results.FirstOrDefault(r => !r.Ok).Detail ?? "";
+        if (p == Platform.Siege && first.Contains("ubisoft"))
         {
-            Term.Warn("Discord could not be reached through your proxies.");
-            Term.Hint("Check the login, your data balance, and whether the plan allows discord.com.");
+            // login problem, not a network problem
+            Fatal = true;
+            Term.Warn("Ubisoft login failed: " + first + ".");
+            Term.Hint("Fix it under 7 Switch platform.");
+        }
+        else if (_pool.Count > 0)
+        {
+            Term.Warn($"{p.Site()} could not be reached through your proxies.");
+            Term.Hint($"Check the login, your data balance, and whether the plan allows {p.Host()}.");
         }
         else
         {
-            Term.Warn("Discord could not be reached from this connection.");
+            Term.Warn($"{p.Site()} could not be reached from this connection.");
         }
         return false;
     }
@@ -96,7 +108,7 @@ public sealed class Runner : IDisposable
     public async Task RunAsync(IReadOnlyList<string> names)
     {
         var stats = new RunStats { Total = names.Count };
-        using var session = new SessionFiles();
+        using var session = new SessionFiles(_cfg.Platform);
         using var cts = new CancellationTokenSource();
         bool stopped = false;
         _hook = string.IsNullOrWhiteSpace(_cfg.Webhook) ? null : new Webhook(_cfg.Webhook, _cfg.Ping);
@@ -170,7 +182,7 @@ public sealed class Runner : IDisposable
                 _blacklist.Add(name);
                 session.AddAvailable(name);
                 _found.Enqueue(name);
-                _hook?.Post(new Hit(name, found, done, s.Total, _source));
+                _hook?.Post(new Hit(name, found, done, s.Total, _source, _cfg.Platform.ClaimHint()));
                 Emit(session, "[+]", Tones.Green, "available", name, done, s.Total, true, null);
                 if (_cfg.Beep) Term.Bell();
                 break;
@@ -266,7 +278,7 @@ public sealed class Runner : IDisposable
             if (!_warnedStall && s.Done == 0 && seconds >= 20)
             {
                 _warnedStall = true;
-                Term.Warn("No results after 20 seconds. The proxies may be slow or blocking Discord.");
+                Term.Warn($"No results after 20 seconds. The proxies may be slow or blocking {_cfg.Platform.Site()}.");
                 Term.Hint("Press Ctrl+C, then use Proxies > Test proxies.");
             }
             if (!_warnedAllFail && s.Done >= 10 && s.Available + s.Taken == 0)
