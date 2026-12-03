@@ -1,6 +1,6 @@
 # Aether
 
-Fast username availability checker for Discord, for Windows and macOS.
+Fast username availability checker for Discord and Rainbow Six Siege, for Windows and macOS.
 
 ![Windows](https://img.shields.io/badge/Windows-0078D6?style=flat-square)
 ![macOS](https://img.shields.io/badge/macOS-000000?style=flat-square)
@@ -37,9 +37,11 @@ Aether keeps its files in folders next to the app, so put it in its own folder.
 
 ## Features
 
+- Checks Discord or Rainbow Six Siege (Ubisoft) names, switch any time
 - 9 username patterns, from plain letters to palindromes
 - Bring your own list, or paste usernames straight into the app
-- Local validation: 2-32 characters, lowercase letters, digits, `_` and `.`, no duplicates
+- Local validation per platform, so names that can't exist are never sent
+- Separate skip lists and saved names for each platform
 - Names you already checked are skipped next time
 - Proxy support for HTTP, HTTPS and SOCKS5, with login
 - Paste proxies from the menu, test them, and remove the dead ones
@@ -61,6 +63,7 @@ Aether keeps its files in folders next to the app, so put it in its own folder.
 | 4. Proxies | Paste, test, edit or remove proxies |
 | 5. Settings | Presets, threads, timeout, retries, webhook, beep |
 | 6. Stats and files | All-time stats, output folders, forget checked names |
+| 7. Switch platform | Discord or Rainbow Six Siege, and your Ubisoft login |
 
 Press `Ctrl+C` during a run to stop it cleanly.
 
@@ -83,6 +86,22 @@ Press `Ctrl+C` during a run to stop it cleanly.
 | 7 | Vowel-Heavy | `baki`, `zito` |
 | 8 | Palindrome | `abccba`, `xyzzyx` |
 | 9 | Random Mix | a bit of everything |
+
+### Rainbow Six Siege
+
+Siege names are Ubisoft account names. Ubisoft only answers name lookups for a logged in account, so Aether needs one.
+
+1. Make a **throwaway** Ubisoft account at [account.ubisoft.com](https://account.ubisoft.com). Don't use your main.
+2. Leave 2-step verification **off** on it, Aether can't get past that.
+3. In Aether, pick **7 Switch platform**, then **Rainbow Six Siege**, and enter the email and password.
+
+Aether logs in once on your own IP and caches the session in `data/ubisoft-session.json` so it doesn't log in again every run.
+Lookups go through your proxies like Discord checks do.
+
+Ubisoft names are 3-15 characters, start with a letter, use letters, digits, `_`, `-` and `.`, and can't contain `ubi`.
+"Available" means no Ubisoft account has that name. Ubisoft can still block some names (offensive words, reserved names) when you try to claim them.
+
+The login is stored in plain text in `data/config.json`, which is another reason to use a throwaway.
 
 ### Discord alerts
 
@@ -115,6 +134,9 @@ Settings are stored in `data/config.json` and can be changed from the app.
 
 | Key | Default | Description |
 |---|---|---|
+| `platform` | `discord` | `discord` or `siege` |
+| `ubisoft.email` | `""` | Throwaway Ubisoft login for Siege |
+| `ubisoft.password` | `""` | Its password |
 | `usernames.custom` | `false` | Use `data/usernames.txt` instead of generating names |
 | `usernames.pattern` | `mix` | `letters`, `alphanumeric`, `double`, `dot`, `triple`, `underscore`, `vowel`, `palindrome` or `mix` |
 | `usernames.length` | `3` | Length of generated names |
@@ -135,19 +157,21 @@ data/
   config.json      settings
   proxies.txt      your proxies
   usernames.txt    your custom list
-  blacklist.txt    names already checked
-  valids.txt       every available name found
+  blacklist.txt    names already checked (Discord)
+  valids.txt       every available name found (Discord)
+  blacklist-siege.txt, valids-siege.txt    same for Siege
+  ubisoft-session.json    cached Ubisoft login session
   stats.json       all-time totals
 results/
-  available-<time>.txt    names found in that session
+  available-<time>.txt    names found in that session (Siege runs: available-siege-<time>.txt)
 logs/
   session-<time>.log      full log of that session
 ```
 
 ## Disclaimer
 
-This project is for educational use and is not affiliated with Discord.
-Sending automated requests in bulk may violate Discord's Terms of Service and can get your IP address rate-limited or blocked.
+This project is for educational use and is not affiliated with Discord or Ubisoft.
+Sending automated requests in bulk may violate Discord's or Ubisoft's Terms of Service and can get your IP address rate-limited or blocked, or the Ubisoft account you use locked.
 You are responsible for how you use it. Keep volumes low.
 
 ## License
