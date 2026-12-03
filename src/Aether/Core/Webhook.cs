@@ -6,7 +6,7 @@ using System.Threading.Channels;
 
 namespace Aether;
 
-public sealed record Hit(string Name, int Found, int Done, int Total, string Source)
+public sealed record Hit(string Name, int Found, int Done, int Total, string Source, string Claim = Webhook.DiscordClaim)
 {
     public long FoundAt { get; } = Environment.TickCount64;
 }
@@ -202,7 +202,7 @@ public sealed class Webhook
         }
     }
 
-    private const string ClaimHint = "Claim it in **User Settings > My Account > Username**.";
+    public const string DiscordClaim = "Claim it in **User Settings > My Account > Username**.";
 
     private static bool Rare(string name) => name.Length <= 3;
 
@@ -221,7 +221,7 @@ public sealed class Webhook
                 {
                     color = rare ? Gold : Green,
                     author = new { name = rare ? "Rare username available" : "Username available", icon_url = Avatar },
-                    description = $"# `{h.Name}`\n{ClaimHint}",
+                    description = $"# `{h.Name}`\n{h.Claim}",
                     thumbnail = new { url = Avatar },
                     fields = new[]
                     {
@@ -255,7 +255,7 @@ public sealed class Webhook
                 {
                     color = rare ? Gold : Green,
                     author = new { name = $"{hits.Count} usernames available" + (rare ? ", including rare ones" : ""), icon_url = Avatar },
-                    description = "## " + string.Join("  ", ordered.Select(h => $"`{h.Name}`")) + "\nClaim one in **User Settings > My Account > Username**.",
+                    description = "## " + string.Join("  ", ordered.Select(h => $"`{h.Name}`")) + "\n" + last.Claim.Replace("Claim it", "Claim one"),
                     thumbnail = new { url = Avatar },
                     fields = new[]
                     {

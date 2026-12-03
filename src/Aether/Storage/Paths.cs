@@ -12,6 +12,11 @@ public static class Paths
     public static readonly string Blacklist = Path.Combine(Data, "blacklist.txt");
     public static readonly string Valids = Path.Combine(Data, "valids.txt");
     public static readonly string Stats = Path.Combine(Data, "stats.json");
+    public static readonly string UbisoftSession = Path.Combine(Data, "ubisoft-session.json");
+
+    // a name taken on discord can still be free on siege, so each site gets its own lists
+    public static string BlacklistFor(Platform p) => Path.Combine(Data, $"blacklist{p.Suffix()}.txt");
+    public static string ValidsFor(Platform p) => Path.Combine(Data, $"valids{p.Suffix()}.txt");
 
     // Files live next to the app. If that folder is read-only (say, the app sits in a
     // system folder), fall back to the user's own app data folder.
