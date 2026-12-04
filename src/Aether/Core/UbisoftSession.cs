@@ -126,8 +126,23 @@ public sealed class UbisoftSession
                 return (null, "ubisoft rejected the email or password");
             if (res.StatusCode == HttpStatusCode.TooManyRequests)
                 return (null, "ubisoft is rate limiting logins, wait a few minutes");
+            // ubisoft's bot protection answers with a captcha page instead of json
+            if (res.Content.Headers.ContentType?.MediaType?.Contains("html") == true ||
+                text.Contains("captcha-delivery.com", StringComparison.OrdinalIgnoreCase))
+                return (null, "ubisoft's bot protection blocked the login (captcha). Try again later");
             if (!res.IsSuccessStatusCode)
-                return (null, $"ubisoft login failed (http {(int)res.StatusCode})");
+            {
+                // ubisoft usually says why in a json "message"
+                string why = "";
+                try
+                {
+                    using var err = JsonDocument.Parse(text);
+                    if (err.RootElement.TryGetProperty("message", out var m) && m.ValueKind == JsonValueKind.String)
+                        why = ": " + m.GetString();
+                }
+                catch (JsonException) { }
+                return (null, $"ubisoft login failed (http {(int)res.StatusCode}{why})");
+            }
 
             using var doc = JsonDocument.Parse(text);
             var root = doc.RootElement;

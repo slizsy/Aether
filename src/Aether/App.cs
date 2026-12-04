@@ -644,6 +644,9 @@ public sealed class App
             if (change)
             {
                 var email = Input.Ask("Ubisoft email", u.HasLogin ? Mask(u.Email) : null);
+                // enter keeps the saved email; the default shown is masked, so never save it as the email
+                if (u.HasLogin && (string.IsNullOrWhiteSpace(email) || email.Trim() == Mask(u.Email)))
+                    email = u.Email;
                 if (!string.IsNullOrEmpty(email))
                 {
                     var pass = Input.Secret("Ubisoft password");
